@@ -144,11 +144,17 @@ textarea::placeholder{color:var(--muted)}
   if(window.claude)return;
   function err(code,message,text){return{code:code,message:message||code,text:text}}
   function parseJson(t){
-    try{return JSON.parse(t)}catch(e){
-      var a=t.indexOf('{'),b=t.lastIndexOf('}');
-      if(a<0||b<=a)return;
-      try{return JSON.parse(t.slice(a,b+1))}catch(e2){}
-    }
+    t=String(t==null?'':t);
+    try{return JSON.parse(t)}catch(e){}
+    var re=/```[ \t]*([\w+-]*)[ \t]*\r?\n?([\s\S]*?)(?:```|$)/g,m,blocks=[];
+    while((m=re.exec(t))){if(m[2]&&m[2].trim())blocks.push({j:/^json/i.test(m[1]),s:m[2].trim()});if(re.lastIndex>=t.length)break}
+    blocks.sort(function(x,y){return (y.j?1:0)-(x.j?1:0)});
+    for(var i=0;i<blocks.length;i++){try{return JSON.parse(blocks[i].s)}catch(e1){}
+      var a1=blocks[i].s.indexOf('{'),b1=blocks[i].s.lastIndexOf('}');
+      if(a1>=0&&b1>a1){try{return JSON.parse(blocks[i].s.slice(a1,b1+1))}catch(e2){}}}
+    var a=t.indexOf('{'),b=t.lastIndexOf('}');
+    if(a<0||b<=a)return;
+    try{return JSON.parse(t.slice(a,b+1))}catch(e3){}
   }
   function flat(input){
     if(typeof input==='string')return input;
