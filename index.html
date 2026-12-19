@@ -1,5 +1,41 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>[hidden]{display:none!important}body{margin:0}</style>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>[hidden]{display:none!important}body{margin:0}/* Visual v2: abas, cartões e resumo */
+body{background:radial-gradient(1200px 500px at 50% -120px,color-mix(in srgb,var(--accent) 16%,transparent),transparent 70%),var(--bg)}
+.head{padding-top:6px}
+h1{font-size:clamp(30px,7vw,44px);letter-spacing:-.02em}
+.nav button{border-radius:12px;height:40px;min-width:40px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.tabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:4px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:20;box-shadow:0 4px 16px rgba(15,30,40,.08)}
+.tabs button{flex:1;border:0;background:transparent;border-radius:12px;padding:10px 6px;font:600 14px var(--font-body);color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 40%,transparent)}
+.stats,.bar,.chat{border-radius:14px}
+.stats{background:var(--surface);border:1px solid var(--line);padding:9px 14px}
+.timeline{border-radius:20px;border-color:transparent;box-shadow:0 8px 28px rgba(15,30,40,.10)}
+.ev{border-radius:12px;border:1px solid color-mix(in srgb,var(--c) 35%,transparent);border-left:5px solid var(--c);background:color-mix(in srgb,var(--c) 13%,var(--surface));box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.dock{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+body[data-tab="resumo"] #calbar,body[data-tab="resumo"] #stats,body[data-tab="resumo"] #allday,body[data-tab="resumo"] #note,body[data-tab="resumo"] .chat,body[data-tab="resumo"] #timeline,body[data-tab="resumo"] .dock,
+body[data-tab="semana"] #calbar,body[data-tab="semana"] #stats,body[data-tab="semana"] #allday,body[data-tab="semana"] #note,body[data-tab="semana"] .chat,body[data-tab="semana"] #timeline,body[data-tab="semana"] .dock{display:none!important}
+.view{display:flex;flex-direction:column;gap:14px;padding-bottom:40px}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 6px 20px rgba(15,30,40,.07)}
+.card h2{font:700 16px var(--font-display);margin:0 0 10px}
+.kpi small{display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.kpi b{font:700 28px var(--font-display);font-variant-numeric:tabular-nums}
+.stack{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--line)}
+.stack i{display:block;height:100%}
+.crow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.crow:first-of-type{border-top:0}
+.crow .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.crow .nm{flex:1;font-weight:600}
+.crow .vl{font-variant-numeric:tabular-nums}
+.crow .sub{color:var(--muted);font-size:12px}
+.drow{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;padding:9px 0;border-top:1px solid var(--line);cursor:pointer;color:var(--ink);font:14px var(--font-body);text-align:left}
+.drow:first-of-type{border-top:0}
+.drow .lb{width:58px;font-weight:600;text-transform:capitalize}
+.drow .stack{flex:1}
+.drow .vl{width:62px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.drow.cur .lb{color:var(--accent)}
+.muted{color:var(--muted);font-size:13px}
+</style>
 <title>Rotina do dia</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#1f2937"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Rotina">
 <meta name="claude:search" content="App de rotina diária ligado ao Google Agenda, com linha do tempo do dia e uma caixa de pedidos em português. Você escreve o que quer mudar ou criar e o ChatGPT propõe os novos horários, que só vão para a agenda depois da sua confirmação. Visual de agenda em coluna única com blocos coloridos por categoria. Alternativa mais dinâmica ao Google Agenda, planner diário.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -214,7 +250,7 @@ textarea::placeholder{color:var(--muted)}
     return{text:t,truncated:false,modelTierApplied:'default'};
   };
   sample.json=async function(input,opts){
-    var t=await ask(flat(input)+'\n\nResponda somente com o JSON pedido, sem explicações e sem blocos de código.',true,opts&&opts.signal);
+    var t=await ask(flat(input)+'\n\nResponda somente com o JSON pedido, sem explicações. IMPORTANTE: coloque o JSON dentro de um bloco de código identificado como json (```json ... ```), sem nenhum texto fora do bloco.',true,opts&&opts.signal);
     var v=parseJson(t);
     if(v===undefined)throw err('invalid_json','',t);
     return v;
@@ -234,6 +270,8 @@ textarea::placeholder{color:var(--muted)}
       <button id="next" type="button" aria-label="Próximo dia">&#8250;</button>
     </div>
   </header>
+  <nav class="tabs" id="tabs" role="tablist"><button id="tab-dia" type="button" role="tab">Dia</button><button id="tab-resumo" type="button" role="tab">Resumo</button><button id="tab-semana" type="button" role="tab">Semana</button></nav>
+  
   <div class="bar" id="calbar" hidden></div>
   <div class="stats" id="stats"></div>
   <div class="allday" id="allday"></div>
@@ -246,6 +284,7 @@ textarea::placeholder{color:var(--muted)}
       <button class="send" id="csend" type="submit">Enviar</button>
     </form>
   </details>
+  <section class="view" id="viewResumo" hidden></section><section class="view" id="viewSemana" hidden></section>
   <section class="timeline" id="timeline" aria-label="Linha do tempo do dia"></section>
 </div>
 
@@ -920,7 +959,7 @@ textarea::placeholder{color:var(--muted)}
     watchDay();
     if(S.mcp)loadCal();
   }
-  function go(delta){S.date=addDays(S.date,delta);setReply('',false,false);openDay()}
+  function go(delta){S.date=addDays(S.date,delta*(S.tab==='semana'?7:1));setReply('',false,false);openDay()}
   $('prev').addEventListener('click',function(){if(!locked())go(-1)});
   $('next').addEventListener('click',function(){if(!locked())go(1)});
   $('today').addEventListener('click',function(){if(locked())return;S.date=ymd(new Date());setReply('',false,false);openDay()});
@@ -969,6 +1008,85 @@ textarea::placeholder{color:var(--muted)}
   S.date=ymd(new Date());
   $('send').disabled=true;
   watchDay();
+
+  /* Abas: Dia, Resumo, Semana */
+  var CATKEYS=Object.keys(CATS);
+  function sumCats(list){
+    var by={},tot=0;CATKEYS.forEach(function(k){by[k]={m:0,n:0,d:0}});
+    list.forEach(function(e){var k=by[e.cat]?e.cat:'pessoal',d=toMin(e.end)-toMin(e.start);by[k].m+=d;by[k].n++;if(e.done)by[k].d++;tot+=d});
+    return{by:by,total:tot};
+  }
+  function busyMin(list,a,b){
+    var iv=list.map(function(e){return[Math.max(a,toMin(e.start)),Math.min(b,toMin(e.end))]}).filter(function(x){return x[1]>x[0]}).sort(function(x,y){return x[0]-y[0]}),t=0,cs=null,ce=null;
+    iv.forEach(function(x){if(cs===null){cs=x[0];ce=x[1]}else if(x[0]<=ce){ce=Math.max(ce,x[1])}else{t+=ce-cs;cs=x[0];ce=x[1]}});
+    if(cs!==null)t+=ce-cs;return t;
+  }
+  function stackBar(by,scale){
+    var s=el('div','stack');
+    CATKEYS.forEach(function(k){if(by[k].m>0){var i=el('i');i.style.width=(by[k].m*100/scale)+'%';i.style.background='var(--c-'+k+')';s.appendChild(i)}});
+    return s;
+  }
+  function kpi(label,val){var c=el('div','card kpi');c.appendChild(el('small',null,label));c.appendChild(el('b',null,val));return c}
+  function renderResumo(){
+    var v=$('viewResumo');v.textContent='';
+    var list=viewList();
+    if(!list.length){var c=el('div','card');c.appendChild(el('h2',null,'Sem compromissos neste dia'));c.appendChild(el('p','muted','Planeje o dia na aba Dia e volte aqui para ver o resumo.'));v.appendChild(c);return}
+    var M=sumCats(list),free=1020-busyMin(list,360,1380),done=list.filter(function(e){return e.done}).length;
+    var g=el('div','cards');
+    g.appendChild(kpi('Compromissos',done+' de '+list.length));
+    g.appendChild(kpi('Concluído',Math.round(done*100/list.length)+'%'));
+    g.appendChild(kpi('Planejado',dur(M.total)));
+    g.appendChild(kpi('Livre (6h–23h)',dur(Math.max(0,free))));
+    v.appendChild(g);
+    var c2=el('div','card');c2.appendChild(el('h2',null,'Tempo por categoria'));
+    c2.appendChild(stackBar(M.by,M.total||1));
+    c2.appendChild(document.createElement('div')).style.height='8px';
+    CATKEYS.filter(function(k){return M.by[k].m>0}).sort(function(a,b){return M.by[b].m-M.by[a].m}).forEach(function(k){
+      var r=el('div','crow'),d=el('span','dot');d.style.background='var(--c-'+k+')';r.appendChild(d);
+      var nm=el('div','nm',CATS[k]);nm.appendChild(el('div','sub',M.by[k].n+(M.by[k].n===1?' compromisso':' compromissos')+' · '+M.by[k].d+' feito(s)'));
+      r.appendChild(nm);r.appendChild(el('span','vl',dur(M.by[k].m)+' · '+Math.round(M.by[k].m*100/(M.total||1))+'%'));c2.appendChild(r);
+    });
+    v.appendChild(c2);
+    var top=list.slice().sort(function(a,b){return(toMin(b.end)-toMin(b.start))-(toMin(a.end)-toMin(a.start))}).slice(0,3),c3=el('div','card');
+    c3.appendChild(el('h2',null,'Blocos mais longos'));
+    top.forEach(function(e){var r=el('div','crow'),d=el('span','dot');d.style.background='var(--c-'+e.cat+')';r.appendChild(d);
+      var nm=el('div','nm',e.title);nm.appendChild(el('div','sub',e.start+' – '+e.end));r.appendChild(nm);r.appendChild(el('span','vl',dur(toMin(e.end)-toMin(e.start))));c3.appendChild(r)});
+    v.appendChild(c3);
+  }
+  function renderSemana(){
+    var v=$('viewSemana');v.textContent='';
+    var diff=(parseYmd(S.date).getDay()+6)%7,mon=addDays(S.date,-diff),days=[],max=1,tot=0,cnt=0,all={};
+    CATKEYS.forEach(function(k){all[k]={m:0,n:0,d:0}});
+    for(var i=0;i<7;i++){
+      var ds=addDays(mon,i),rec=lsGet('day-'+ds),ev=ds===S.date?viewList():(rec?(clean(rec.events)||[]):[]),M=sumCats(ev);
+      days.push({ds:ds,ev:ev,M:M});max=Math.max(max,M.total);tot+=M.total;cnt+=ev.length;
+      CATKEYS.forEach(function(k){all[k].m+=M.by[k].m});
+    }
+    var f=function(ds){var p=ds.split('-');return p[2]+'/'+p[1]};
+    var g=el('div','cards');g.appendChild(kpi('Semana',f(mon)+' – '+f(addDays(mon,6))));g.appendChild(kpi('Compromissos',String(cnt)));g.appendChild(kpi('Planejado',dur(tot)));
+    var best=CATKEYS.slice().sort(function(a,b){return all[b].m-all[a].m})[0];g.appendChild(kpi('Mais tempo em',tot?CATS[best]:'—'));v.appendChild(g);
+    var c=el('div','card');c.appendChild(el('h2',null,'Dia a dia'));
+    days.forEach(function(d){
+      var b=el('button','drow'+(d.ds===S.date?' cur':''));b.type='button';
+      b.appendChild(el('span','lb',parseYmd(d.ds).toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit'})));
+      var s=stackBar(d.M.by,max);b.appendChild(s);b.appendChild(el('span','vl',d.M.total?dur(d.M.total):'—'));
+      b.addEventListener('click',function(){S.date=d.ds;S.tab='dia';setReply('',false,false);openDay()});c.appendChild(b);
+    });
+    v.appendChild(c);
+    if(S.mcp)v.appendChild(el('p','muted','Com o Google Agenda conectado, só o dia aberto entra na conta. Os outros aparecem depois de abertos.'));
+    var c2=el('div','card');c2.appendChild(el('h2',null,'Semana por categoria'));
+    CATKEYS.filter(function(k){return all[k].m>0}).sort(function(a,b){return all[b].m-all[a].m}).forEach(function(k){
+      var r=el('div','crow'),d=el('span','dot');d.style.background='var(--c-'+k+')';r.appendChild(d);r.appendChild(el('div','nm',CATS[k]));r.appendChild(el('span','vl',dur(all[k].m)));c2.appendChild(r)});
+    if(tot)v.appendChild(c2);
+  }
+  function renderExtra(){
+    var t=S.tab||(S.tab='dia');document.body.setAttribute('data-tab',t);
+    ['dia','resumo','semana'].forEach(function(k){$('tab-'+k).setAttribute('aria-selected',k===t?'true':'false')});
+    $('viewResumo').hidden=t!=='resumo';$('viewSemana').hidden=t!=='semana';
+    if(t==='resumo')renderResumo();else if(t==='semana')renderSemana();
+  }
+  ['dia','resumo','semana'].forEach(function(k){$('tab-'+k).addEventListener('click',function(){if(locked())return;S.tab=k;S.selected=null;S.multi=null;render()})});
+  var _render=render;render=function(){_render();renderExtra()};
 
   var c=window.claude;
   if(c&&c.use){
