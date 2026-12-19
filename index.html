@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>[hidden]{display:none!important}body{margin:0}</style>
+<title>Rotina do dia</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#1f2937"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Rotina">
+<meta name="claude:search" content="App de rotina diária ligado ao Google Agenda, com linha do tempo do dia e uma caixa de pedidos em português. Você escreve o que quer mudar ou criar e o ChatGPT propõe os novos horários, que só vão para a agenda depois da sua confirmação. Visual de agenda em coluna única com blocos coloridos por categoria. Alternativa mais dinâmica ao Google Agenda, planner diário.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=DM+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: coluna única centrada; cabeçalho do dia, barra de status da agenda, linha do tempo com horas na lateral, caixa de pedidos fixa embaixo. */
+:root{
+  --bg:#eef2f4; --surface:#ffffff; --ink:#121d26; --muted:#566673; --line:#d6dee3;
+  --accent:#0a7f78; --accent-ink:#ffffff; --danger:#b4332b;
+  --c-trabalho:#2f5fd0; --c-saude:#1d8f62; --c-pessoal:#b8741c; --c-social:#b83c72; --c-descanso:#6b7c8a;
+  --font-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --font-body:"DM Sans","Segoe UI",system-ui,sans-serif;
+  --dock-h:150px;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1519; --surface:#162027; --ink:#e8eef2; --muted:#93a3b0; --line:#27343d;
+    --accent:#3cc4b8; --accent-ink:#06201e; --danger:#ff8a80;
+    --c-trabalho:#7ea2ff; --c-saude:#4cd19b; --c-pessoal:#f0b259; --c-social:#f08ab5; --c-descanso:#9fb0bd;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1519; --surface:#162027; --ink:#e8eef2; --muted:#93a3b0; --line:#27343d;
+  --accent:#3cc4b8; --accent-ink:#06201e; --danger:#ff8a80;
+  --c-trabalho:#7ea2ff; --c-saude:#4cd19b; --c-pessoal:#f0b259; --c-social:#f08ab5; --c-descanso:#9fb0bd;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--ink); font-family:var(--font-body); font-size:15px; line-height:1.45;
+  padding-block:20px calc(var(--dock-h) + 24px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.head-text{min-width:0}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+h1{font-family:var(--font-display);font-weight:700;font-size:clamp(26px,6vw,38px);line-height:1.08;margin:2px 0 0;text-wrap:balance;text-transform:capitalize}
+.nav{display:flex;gap:6px}
+.nav button{border:1px solid var(--line);background:var(--surface);border-radius:8px;height:36px;min-width:36px;padding:0 12px;font-weight:500}
+.nav button:hover:not(:disabled){border-color:var(--accent)}
+.nav button:disabled{opacity:.45;cursor:not-allowed}
+.stats{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.stats:empty{display:none}
+.stats b{color:var(--ink);font-weight:600}
+
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+.bar[hidden]{display:none}
+.bar .txt{flex:1;min-width:160px}
+.bar.err{border-color:var(--danger);color:var(--ink)}
+.note{font-size:13px;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:8px;padding:8px 12px}
+.note[hidden]{display:none}
+.allday{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+.allday:empty{display:none}
+.allday span.tag{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--ink)}
+
+.timeline{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.grid{position:relative;margin-left:52px;margin-right:12px}
+.hour{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
+.hour span{position:absolute;left:-52px;top:-9px;width:44px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;background:var(--surface);padding-right:2px}
+.ev{
+  position:absolute;border:1px solid color-mix(in srgb,var(--c) 45%,transparent);
+  background:color-mix(in srgb,var(--c) 15%,var(--surface));
+  border-radius:6px;padding:3px 8px;text-align:left;overflow:hidden;
+  display:flex;flex-direction:column;gap:0;min-width:0;
+}
+.ev:hover{border-color:var(--c)}
+.ev[aria-pressed="true"]{border-color:var(--c);box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 40%,transparent)}
+.ev[data-pend]{border-style:dashed;border-color:var(--c)}
+.ev[data-pend]::after{
+  content:attr(data-pend);position:absolute;top:3px;right:6px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;
+  font-weight:700;color:var(--c);background:var(--surface);border-radius:4px;padding:0 5px
+}
+.ev-title{font-weight:600;font-size:14px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev.narrow .ev-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:13px}
+.ev-meta{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:6px}
+.ev.done .ev-title{text-decoration:line-through;text-decoration-thickness:1px}
+.ev.done{opacity:.6}
+.now{position:absolute;left:-6px;right:-12px;height:0;border-top:2px solid var(--accent);z-index:3;pointer-events:none}
+.now::before{content:"";position:absolute;left:-1px;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.empty{padding:36px 20px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.empty h2{font-family:var(--font-display);font-size:22px;margin:0}
+.empty p{margin:0;color:var(--muted);max-width:46ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 14px;font-size:13px;text-align:left}
+.chip:hover{border-color:var(--accent)}
+
+.dock{
+  position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);
+  padding-top:10px;
+  padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.dock-in{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.reply{font-size:14px;max-height:104px;overflow:auto;display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+.reply[hidden],.strip[hidden],.prop[hidden]{display:none}
+.reply-text{min-width:0;flex:1;white-space:pre-wrap;overflow-wrap:anywhere}
+.reply-text.busy{color:var(--muted)}
+.link{border:0;background:none;color:var(--accent);font-weight:600;padding:2px 0;white-space:nowrap}
+.link:disabled{opacity:.5;cursor:not-allowed}
+.prop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:var(--bg);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;font-size:13px}
+.prop .txt{flex:1;min-width:180px}
+.prop .txt b{font-weight:600}
+.prop .rm{color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:0;background:var(--accent);color:var(--accent-ink);font-weight:600;border-radius:8px;height:34px;padding:0 14px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;background:var(--bg);border-radius:8px;padding:6px 10px}
+.strip .grow{flex:1;min-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.strip .danger{color:var(--danger)}
+form{display:flex;gap:8px;align-items:flex-end}
+textarea{
+  flex:1;min-width:0;resize:none;font:inherit;color:var(--ink);background:var(--bg);
+  border:1px solid var(--line);border-radius:10px;padding:10px 12px;max-height:120px;line-height:1.4
+}
+textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+textarea::placeholder{color:var(--muted)}
+.send{border:0;background:var(--accent);color:var(--accent-ink);font-weight:600;border-radius:10px;height:42px;padding:0 18px}
+.send.stop{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.send:disabled{opacity:.5;cursor:not-allowed}
+.chat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.chat summary{cursor:pointer;font-family:var(--font-display);font-weight:700;font-size:16px}
+.clog{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;margin:10px 0}
+.msg{max-width:88%;padding:8px 12px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.msg.user{align-self:flex-end;background:var(--accent);color:var(--accent-ink)}
+.msg.bot{align-self:flex-start;background:var(--bg)}
+.msg.hint{align-self:flex-start;background:var(--bg);color:var(--muted)}
+.msg.busy{color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){.ev{transition:border-color .15s,box-shadow .15s}}
+</style>
+
+</head><body>
+<script>(function(){
+  if(window.claude)return;
+  function err(code,message,text){return{code:code,message:message||code,text:text}}
+  function parseJson(t){
+    try{return JSON.parse(t)}catch(e){
+      var a=t.indexOf('{'),b=t.lastIndexOf('}');
+      if(a<0||b<=a)return;
+      try{return JSON.parse(t.slice(a,b+1))}catch(e2){}
+    }
+  }
+  function flat(input){
+    if(typeof input==='string')return input;
+    return input.map(function(m,i){return i===0?m.content:(m.role==='user'?'Usuário: ':'Assistente: ')+m.content}).join('\n\n')+'\n\nResponda agora como assistente, só à última mensagem do usuário.';
+  }
+  function ask(prompt,json,signal){
+    return new Promise(function(resolve,reject){
+      if(signal&&signal.aborted)return reject(err('cancelled'));
+      var ov=document.createElement('div');
+      ov.style.cssText='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
+      var box=document.createElement('div');
+      box.style.cssText='background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px;max-width:560px;width:100%;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:10px;font:14px/1.45 var(--font-body)';
+      function h(t){var e=document.createElement('div');e.textContent=t;e.style.cssText='font-weight:700;font-family:var(--font-display);font-size:16px';return e}
+      function ta(ro,rows){var t=document.createElement('textarea');t.rows=rows;t.readOnly=ro;t.style.cssText='width:100%;flex:none;max-height:none;font-size:13px';return t}
+      function btn(t,primary){var b=document.createElement('button');b.type='button';b.textContent=t;b.className=primary?'btn':'btn ghost';return b}
+      function row(){var r=document.createElement('div');r.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center';return r}
+      var out=ta(true,5);out.value=prompt;
+      var copy=btn('Copiar pedido',true);
+      var open=document.createElement('a');
+      open.href='https://chatgpt.com/';open.target='_blank';open.rel='noopener';open.textContent='Abrir o ChatGPT';
+      open.style.cssText='color:var(--accent);font-weight:600';
+      copy.onclick=function(){
+        function fb(){out.select();try{document.execCommand('copy')}catch(e){}}
+        if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(prompt).catch(fb);else fb();
+        copy.textContent='Copiado';
+      };
+      var inp=ta(false,6);inp.placeholder='Cole aqui a resposta completa do ChatGPT';
+      var msg=document.createElement('div');msg.style.cssText='color:var(--danger)';
+      var ok=btn('Usar resposta',true),cancel=btn('Cancelar',false);
+      function onAbort(){done(reject,err('cancelled'))}
+      function esc(e){if(e.key==='Escape')onAbort()}
+      function done(fn,v){
+        document.removeEventListener('keydown',esc);
+        if(signal)signal.removeEventListener('abort',onAbort);
+        ov.remove();fn(v);
+      }
+      ok.onclick=function(){
+        var t=inp.value.trim();
+        if(!t){msg.textContent='Cole a resposta do ChatGPT antes.';return}
+        if(json&&parseJson(t)===undefined){msg.textContent='Não encontrei o JSON na resposta. Copie a resposta inteira do ChatGPT, incluindo as chaves { }.';return}
+        done(resolve,t);
+      };
+      cancel.onclick=onAbort;
+      document.addEventListener('keydown',esc);
+      if(signal)signal.addEventListener('abort',onAbort);
+      var r1=row();r1.appendChild(copy);r1.appendChild(open);
+      var r2=row();r2.appendChild(ok);r2.appendChild(cancel);
+      [h('Passo 1: copie o pedido e cole no ChatGPT'),out,r1,h('Passo 2: cole aqui a resposta dele'),inp,msg,r2].forEach(function(n){box.appendChild(n)});
+      ov.appendChild(box);document.body.appendChild(ov);copy.focus();
+    });
+  }
+  var sample=async function(input,opts){
+    var t=await ask(flat(input),false,opts&&opts.signal);
+    if(opts&&opts.onText)opts.onText({text:t,delta:t});
+    return{text:t,truncated:false,modelTierApplied:'default'};
+  };
+  sample.json=async function(input,opts){
+    var t=await ask(flat(input)+'\n\nResponda somente com o JSON pedido, sem explicações e sem blocos de código.',true,opts&&opts.signal);
+    var v=parseJson(t);
+    if(v===undefined)throw err('invalid_json','',t);
+    return v;
+  };
+  window.claude={use:function(n){return Promise.resolve(n==='sample'?sample:null)}};
+})();
+</script>
+<div class="wrap">
+  <header class="head">
+    <div class="head-text">
+      <div class="eyebrow" id="eyebrow">Rotina</div>
+      <h1 id="title">Hoje</h1>
+    </div>
+    <div class="nav">
+      <button id="prev" type="button" aria-label="Dia anterior">&#8249;</button>
+      <button id="today" type="button">Hoje</button>
+      <button id="next" type="button" aria-label="Próximo dia">&#8250;</button>
+    </div>
+  </header>
+  <div class="bar" id="calbar" hidden></div>
+  <div class="stats" id="stats"></div>
+  <div class="allday" id="allday"></div>
+  <div class="note" id="note" hidden></div>
+  <details class="chat" open>
+    <summary>Conversar sobre a rotina</summary>
+    <div class="clog" id="clog" role="log" aria-live="polite"><div class="msg hint">Pergunte ou comente algo sobre o seu dia. Por exemplo: "esse dia está puxado demais?"</div></div>
+    <form id="cform" autocomplete="off">
+      <textarea id="cin" rows="2" placeholder="Escreva uma dúvida ou comentário sobre a rotina" aria-label="Mensagem para conversar com o ChatGPT"></textarea>
+      <button class="send" id="csend" type="submit">Enviar</button>
+    </form>
+  </details>
+  <section class="timeline" id="timeline" aria-label="Linha do tempo do dia"></section>
+</div>
+
+<div class="dock" id="dock">
+  <div class="dock-in">
+    <div class="reply" id="reply" hidden>
+      <div class="reply-text" id="replyText" role="status" aria-live="polite"></div>
+      <button class="link" id="undo" type="button" hidden>Desfazer</button>
+    </div>
+    <div class="prop" id="prop" hidden>
+      <div class="txt" id="propText"></div>
+      <button class="btn" id="applyBtn" type="button">Aplicar na agenda</button>
+      <button class="btn ghost" id="discardBtn" type="button">Descartar</button>
+    </div>
+    <div class="strip" id="strip" hidden>
+      <span class="grow" id="stripText"></span>
+      <button class="link" id="doneBtn" type="button">Marcar como feito</button>
+      <button class="link danger" id="delBtn" type="button">Excluir</button>
+      <button class="link" id="closeBtn" type="button" style="color:var(--muted)">Fechar</button>
+    </div>
+    <form id="form" autocomplete="off">
+      <textarea id="ask" rows="1" placeholder="Peça algo para o seu dia: &quot;move a academia para as 18h&quot;" aria-label="Pedido para o ChatGPT"></textarea>
+      <button class="send" id="send" type="submit">Enviar</button>
+    </form>
+  </div>
+</div>
+
+<script>
+(function(){
+  var SERVER='Google Calendar';
+  var CATS={trabalho:'Trabalho',saude:'Saúde',pessoal:'Pessoal',social:'Social',descanso:'Descanso'};
+  var GMAP={'1':'social','2':'saude','3':'trabalho','4':'social','5':'pessoal','6':'pessoal','7':'trabalho','8':'descanso','9':'trabalho','10':'saude','11':'social'};
+  var CATCOLOR={trabalho:'9',saude:'10',pessoal:'5',social:'4',descanso:'8'};
+  var FATAL={not_in_manifest:1,approval_required:1,needs_reauth:1,server_not_connected:1,selection_required:1,blocked_by_policy:1,consent_required:1,not_granted:1,held_export:1,user_changed:1};
+  var PX_H=60;
+  var S={date:'',events:[],sample:false,selected:null,undo:null,db:null,uid:null,ask:null,mcp:null,mcpChecked:false,
+    busy:false,applying:false,progress:'',done:{},proposal:null,scrolled:null,
+    cal:{state:'idle',events:[],allday:[],at:null,code:null}};
+  var unsubs=[],loadTimer=null,ctl=null,queue=Promise.resolve(),loadSeq=0;
+  var $=function(id){return document.getElementById(id)};
+
+  function pad(n){return String(n).padStart(2,'0')}
+  function ymd(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+  function parseYmd(s){var p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2])}
+  function addDays(s,n){var d=parseYmd(s);d.setDate(d.getDate()+n);return ymd(d)}
+  function toMin(t){var m=/^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(t||''));return m?(+m[1])*60+(+m[2]):null}
+  function fmt(min){return pad(Math.floor(min/60))+':'+pad(min%60)}
+  function dur(min){var h=Math.floor(min/60),m=min%60;return h?(m?h+'h'+pad(m):h+'h'):m+' min'}
+  function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+  function isCal(){return !!S.mcp&&(S.cal.state==='loading'||S.cal.state==='ready')}
+  function locked(){return S.busy||S.applying}
+  function rid(){return 'n'+Math.random().toString(36).slice(2,9)}
+
+  function clean(list){
+    if(!Array.isArray(list))return null;
+    var seen={},out=[];
+    list.forEach(function(e){
+      if(!e||typeof e!=='object')return;
+      var s=toMin(e.start),f=toMin(e.end),title=String(e.title||'').trim().slice(0,80);
+      if(s==null||f==null||f<=s||!title)return;
+      var id=String(e.id||'').replace(/[^\w-]/g,'').slice(0,80);
+      if(!id||seen[id])id=rid();
+      seen[id]=1;
+      out.push({id:id,title:title,start:fmt(s),end:fmt(f),cat:CATS[e.cat]?e.cat:'pessoal',done:!!e.done,note:String(e.note||'').trim().slice(0,100)});
+    });
+    out.sort(function(a,b){return toMin(a.start)-toMin(b.start)||toMin(a.end)-toMin(b.end)});
+    return out.slice(0,80);
+  }
+
+  function lsGet(key){try{var v=localStorage.getItem('rotina:'+key);return v?JSON.parse(v):null}catch(e){return null}}
+  function lsSet(key,v){try{localStorage.setItem('rotina:'+key,JSON.stringify(v))}catch(e){}}
+  function showNote(t){var n=$('note');if(t){n.textContent=t;n.hidden=false}else{n.hidden=true}}
+
+  /* Salvar: dias locais (modo sem agenda) e marcas de "feito" (modo agenda) */
+  function writeDoc(docId,payload){
+    lsSet(docId,payload);
+    if(S.db&&S.uid){
+      var ref=S.db.collection('data/users/'+S.uid).doc(docId);
+      queue=queue.then(function(){return ref.set(payload)}).catch(function(){
+        showNote('Não consegui salvar na nuvem agora. Deixei uma cópia neste navegador.');
+      });
+    }
+  }
+  function persistLocal(){writeDoc('day-'+S.date,{date:S.date,events:S.events,sample:!!S.sample,updatedAt:new Date().toISOString()})}
+  function persistDone(){writeDoc('cal-'+S.date,{date:S.date,done:S.done,updatedAt:new Date().toISOString()})}
+
+  function watchDay(){
+    unsubs.forEach(function(f){f()});unsubs=[];clearTimeout(loadTimer);
+    var date=S.date,l=lsGet('day-'+date),c=lsGet('cal-'+date);
+    S.events=l?(clean(l.events)||[]):[];
+    S.sample=!!(l&&l.sample);
+    S.done=(c&&c.done&&typeof c.done==='object')?c.done:{};
+    S.selected=null;S.undo=null;
+    showNote('');render();
+    if(!S.db||!S.uid)return;
+    var coll=S.db.collection('data/users/'+S.uid),loading=true;
+    loadTimer=setTimeout(function(){if(loading)showNote('Ainda buscando seus dados salvos. O que aparece pode estar desatualizado.')},10000);
+    unsubs.push(coll.doc('day-'+date).onSnapshot(function(snap){
+      if(date!==S.date)return;
+      if(!snap.metadata.fromCache){loading=false;clearTimeout(loadTimer);showNote('')}
+      if(snap.exists){var d=snap.data()||{};S.events=clean(d.events)||[];S.sample=!!d.sample}
+      else if(!snap.metadata.fromCache){S.events=[];S.sample=false}
+      render();
+    },function(){loading=false;clearTimeout(loadTimer);showNote('Não consegui ler seus dados salvos. As mudanças ficam só neste navegador.')}));
+    unsubs.push(coll.doc('cal-'+date).onSnapshot(function(snap){
+      if(date!==S.date)return;
+      if(snap.exists){var d=snap.data()||{};S.done=(d.done&&typeof d.done==='object')?d.done:{}}
+      render();
+    },function(){}));
+  }
+
+  /* Google Agenda: leitura */
+  function unwrap(res){
+    var p=res&&res.payload;
+    if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){p=null}}
+    if(!p&&res&&res.content){
+      for(var i=0;i<res.content.length;i++){var b=res.content[i];if(b&&b.type==='text'){try{p=JSON.parse(b.text);break}catch(e){}}}
+    }
+    return p||{};
+  }
+  function fromG(g,date,out,allday){
+    if(!g||g.status==='cancelled')return;
+    var title=String(g.summary||'(sem título)').slice(0,80);
+    if(!g.start||!g.start.dateTime){allday.push(title);return}
+    var sd=g.start.dateTime.slice(0,10),ed=g.end.dateTime.slice(0,10);
+    var s=toMin(g.start.dateTime.slice(11,16)),f=toMin(g.end.dateTime.slice(11,16)),fixo=false;
+    if(sd<date){s=0;fixo=true}
+    if(ed>date){f=1439;fixo=true}
+    if(s==null||f==null||f<=s)return;
+    out.push({id:String(g.id),title:title,start:fmt(s),end:fmt(f),cat:GMAP[g.colorId]||'pessoal',done:false,note:'',fixo:fixo});
+  }
+  function calErr(code){
+    var m={
+      needs_reauth:'A conexão com o Google Agenda expirou. Reconecte em Configurações, Conectores, no ChatGPT.',
+      server_not_connected:'O Google Agenda não está conectado nesta conta. Conecte em Configurações, Conectores, no ChatGPT.',
+      selection_required:'Há mais de um Google Agenda conectado. Escolha qual usar quando o ChatGPT perguntar.',
+      not_in_manifest:'Você não liberou o Google Agenda para este app.',
+      approval_required:'O Google Agenda precisa da sua aprovação para este app.',
+      consent_required:'Você não liberou o Google Agenda para este app.',
+      blocked_by_policy:'Esta função do Google Agenda está indisponível para você.',
+      server_unavailable:'O Google Agenda não respondeu agora.',
+      upstream_error:'O Google Agenda não respondeu agora.',
+      response_too_large:'Este dia tem eventos demais para carregar de uma vez.',
+      tool_error:'O Google Agenda recusou o pedido.'
+    };
+    return m[code]||'Não consegui falar com o Google Agenda.';
+  }
+  async function loadCal(){
+    if(!S.mcp)return;
+    var date=S.date,seq=++loadSeq;
+    S.cal.state='loading';S.cal.code=null;render();
+    try{
+      var out=[],allday=[],token=null,pages=0;
+      do{
+        var input={startTime:date+'T00:00:00',endTime:addDays(date,1)+'T00:00:00',orderBy:'startTime',pageSize:100};
+        if(token)input.pageToken=token;
+        var res=await S.mcp.callTool(SERVER,'list_events',input,{cache:false});
+        var p=unwrap(res);
+        (Array.isArray(p.events)?p.events:[]).forEach(function(g){fromG(g,date,out,allday)});
+        token=p.nextPageToken||null;pages++;
+      }while(token&&pages<4);
+      if(seq!==loadSeq||date!==S.date)return;
+      out.sort(function(a,b){return toMin(a.start)-toMin(b.start)||toMin(a.end)-toMin(b.end)});
+      S.cal.events=out;S.cal.allday=allday;S.cal.at=new Date();S.cal.state='ready';
+    }catch(e){
+      if(seq!==loadSeq||date!==S.date)return;
+      S.cal.state='error';S.cal.code=(e&&e.code)||'unknown';
+    }
+    render();
+  }
+
+  /* Listas exibidas */
+  function withDone(e){return Object.assign({},e,{done:!!S.done[e.id]})}
+  function curBase(){return isCal()?S.cal.events.map(withDone):S.events}
+  function viewList(){return S.proposal?S.proposal.events.map(withDone):curBase()}
+
+  function diff(list){
+    var orig={},seen={},added=[],changed=[],removed=[];
+    S.cal.events.forEach(function(e){orig[e.id]=e});
+    list.forEach(function(e){
+      var o=orig[e.id];seen[e.id]=1;
+      if(!o){added.push(e);return}
+      if(e.title!==o.title||e.cat!==o.cat||(!o.fixo&&(e.start!==o.start||e.end!==o.end)))changed.push(e);
+    });
+    S.cal.events.forEach(function(o){if(!seen[o.id])removed.push(o)});
+    return{added:added,changed:changed,removed:removed};
+  }
+  function setProposal(list){
+    var d=diff(list);
+    if(!d.added.length&&!d.changed.length&&!d.removed.length){S.proposal=null;return false}
+    var marks={};d.added.forEach(function(e){marks[e.id]='novo'});d.changed.forEach(function(e){marks[e.id]='alterado'});
+    S.proposal={events:list,d:d,marks:marks};S.selected=null;
+    return true;
+  }
+
+  /* Desenho */
+  function layout(events){
+    var items=events.map(function(e){return{e:e,s:toMin(e.start),f:toMin(e.end),lane:0,lanes:1}});
+    var cluster=[],clusterEnd=-1,laneEnds=[];
+    function flush(){cluster.forEach(function(i){i.lanes=Math.max(1,laneEnds.length)});cluster=[];laneEnds=[]}
+    items.forEach(function(it){
+      if(cluster.length&&it.s>=clusterEnd)flush();
+      var lane=laneEnds.findIndex(function(end){return end<=it.s});
+      if(lane<0){lane=laneEnds.length;laneEnds.push(it.f)}else laneEnds[lane]=it.f;
+      it.lane=lane;cluster.push(it);clusterEnd=Math.max(clusterEnd,it.f);
+    });
+    flush();
+    return items;
+  }
+
+  function scaleY(L,h0,h1){
+    var pts={},i;
+    for(var h=h0;h<=h1;h++)pts[h*60]=1;
+    L.forEach(function(it){pts[it.s]=1;pts[it.f]=1});
+    var k=Object.keys(pts).map(Number).sort(function(a,b){return a-b}),seg=[];
+    for(i=0;i<k.length-1;i++)seg.push({a:k[i],b:k[i+1],h:(k[i+1]-k[i])*PX_H/60,y:0});
+    L.forEach(function(it){
+      var need=it.lanes>1?46:32,ids=[],sum=0;
+      seg.forEach(function(g,j){if(g.a>=it.s&&g.b<=it.f){ids.push(j);sum+=g.h}});
+      if(sum<need&&ids.length)seg[ids[ids.length-1]].h+=need-sum;
+    });
+    var acc=0;seg.forEach(function(g){g.y=acc;acc+=g.h});
+    return function(m){
+      for(var j=0;j<seg.length;j++)if(m<=seg[j].b)return seg[j].y+(m-seg[j].a)/(seg[j].b-seg[j].a)*seg[j].h;
+      return acc;
+    };
+  }
+  function importIcs(file){
+    var r=new FileReader();
+    r.onload=function(){
+      var txt=String(r.result).replace(/\r?\n[ \t]/g,''),blocks=txt.split('BEGIN:VEVENT').slice(1),evs=[],over={},byDay={},n=0;
+      function line(b,k){var m=new RegExp('^'+k+'[;:][^\\r\\n]*','mi').exec(b);if(!m)return null;var i=m[0].indexOf(':');return{v:m[0].slice(i+1).trim()}}
+      function dt(o){if(!o)return null;var m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z?))?$/.exec(o.v);if(!m)return null;
+        if(m[4]==null)return{d:new Date(+m[1],+m[2]-1,+m[3]),m:0,all:true};
+        if(m[7]){var u=new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]));return{d:new Date(u.getFullYear(),u.getMonth(),u.getDate()),m:u.getHours()*60+u.getMinutes()}}
+        return{d:new Date(+m[1],+m[2]-1,+m[3]),m:(+m[4])*60+(+m[5])}}
+      blocks.forEach(function(b){
+        b=b.split('END:VEVENT')[0];
+        var a=dt(line(b,'DTSTART')),sm=line(b,'SUMMARY'),u=line(b,'UID'),z=dt(line(b,'DTEND'));
+        if(!a||!sm)return;
+        var title=sm.v.replace(/\\([,;nN\\])/g,function(x,c){return c==='n'||c==='N'?' ':c}),uid=u?u.v:title,rec=line(b,'RECURRENCE-ID');
+        if(rec){var ro=dt(rec);if(ro)over[uid+ymd(ro.d)]=1}
+        var dur=a.all?0:(z&&!z.all?(z.d.getTime()-a.d.getTime())/60000+z.m-a.m:60);if(dur<=0)dur=60;
+        var days=1;if(a.all&&z&&z.all)days=Math.max(1,Math.min(31,Math.round((z.d-a.d)/864e5)));
+        var ex={},re=/^EXDATE[^:\r\n]*:([^\r\n]*)/gmi,mm;
+        while((mm=re.exec(b)))mm[1].split(',').forEach(function(x){var q=dt({v:x.trim()});if(q)ex[ymd(q.d)]=1});
+        var rr=line(b,'RRULE');
+        evs.push({uid:uid,title:title,a:a,dur:dur,days:days,ex:ex,rr:rr?rr.v:null,isOv:!!rec});
+      });
+      var t0=new Date(),today=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()).getTime(),lo=today-366*864e5,hi=today+366*864e5;
+      function add(e,d){
+        var k=ymd(d);if(e.ex[k]||(!e.isOv&&over[e.uid+k]))return;
+        for(var i=0;i<e.days;i++){
+          var dd=new Date(d.getFullYear(),d.getMonth(),d.getDate()+i),kk=ymd(dd),s=e.a.all?0:e.a.m,en=e.a.all?30:s+e.dur;
+          if(s>=1439)s=1409;if(en>1439)en=1439;if(en<=s)en=Math.min(s+30,1439);
+          (byDay[kk]=byDay[kk]||[]).push({id:'ics'+(e.uid+kk+s).replace(/[^\w]/g,'').slice(-60),title:e.a.all?e.title+' (dia todo)':e.title,start:fmt(s),end:fmt(en),cat:'pessoal'});n++;
+        }
+      }
+      var WD=['SU','MO','TU','WE','TH','FR','SA'];
+      evs.forEach(function(e){
+        var s0=e.a.d;
+        if(!e.rr){if(s0.getTime()>=lo&&s0.getTime()<=hi)add(e,s0);return}
+        var R={};e.rr.split(';').forEach(function(p){var kv=p.split('=');R[kv[0]]=kv[1]});
+        var iv=+R.INTERVAL||1,cnt=+R.COUNT||0,until=null;
+        if(R.UNTIL){var q=dt({v:R.UNTIL});if(q)until=q.d.getTime()}
+        var bd=(R.BYDAY||'').split(',').filter(Boolean).map(function(x){var m=/^(-?\d)?([A-Z]{2})$/.exec(x);return m?{n:m[1]?+m[1]:0,w:WD.indexOf(m[2])}:null}).filter(Boolean);
+        var end=until==null?hi:Math.min(hi,until),k=0,mon=new Date(s0.getFullYear(),s0.getMonth(),s0.getDate()-((s0.getDay()+6)%7)).getTime();
+        for(var d=new Date(s0),g=0;d.getTime()<=end&&g<20000;d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1),g++){
+          var ok=false,diff=Math.round((d-s0)/864e5),w=d.getDay();
+          if(R.FREQ==='DAILY')ok=diff%iv===0;
+          else if(R.FREQ==='WEEKLY'){var wk=Math.floor(Math.round((d.getTime()-mon)/864e5)/7);ok=wk%iv===0&&(bd.length?bd.some(function(x){return x.w===w}):w===s0.getDay())}
+          else if(R.FREQ==='MONTHLY'){var md=(d.getFullYear()-s0.getFullYear())*12+d.getMonth()-s0.getMonth(),dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+            ok=md%iv===0&&(bd.length?bd.some(function(x){return x.w===w&&(!x.n||(x.n>0?Math.ceil(d.getDate()/7)===x.n:d.getDate()+7>dim))}):d.getDate()===s0.getDate())}
+          else if(R.FREQ==='YEARLY')ok=(d.getFullYear()-s0.getFullYear())%iv===0&&d.getMonth()===s0.getMonth()&&d.getDate()===s0.getDate();
+          if(!ok)continue;
+          if(cnt&&++k>cnt)break;
+          if(d.getTime()>=lo)add(e,d);
+        }
+      });
+      Object.keys(byDay).forEach(function(d){
+        var old=lsGet('day-'+d),ev=old?(clean(old.events)||[]):[],ids={};
+        byDay[d].forEach(function(e){ids[e.id]=1});
+        ev=ev.filter(function(e){return !ids[e.id]}).concat(byDay[d]);
+        writeDoc('day-'+d,{date:d,events:clean(ev)||[],sample:false,updatedAt:new Date().toISOString()});
+      });
+      watchDay();showNote(n+' eventos importados (de 1 ano atrás até 1 ano à frente, incluindo recorrentes e dia inteiro).');
+    };
+    r.readAsText(file);
+  }
+  function renderBar(){
+    var bar=$('calbar');bar.textContent='';bar.className='bar';
+    if(!S.mcpChecked){bar.hidden=true;return}
+    bar.hidden=false;
+    var t=el('span','txt');bar.appendChild(t);
+    if(!S.mcp){t.textContent='Importe sua agenda: no Google Agenda, exporte o arquivo .ics e escolha-o aqui.';
+      var fi=el('input');fi.type='file';fi.accept='.ics,text/calendar';fi.addEventListener('change',function(){if(fi.files[0])importIcs(fi.files[0])});bar.appendChild(fi);return}
+    var btn=el('button','link');btn.type='button';
+    if(S.cal.state==='loading'){t.textContent='Lendo sua agenda do Google…';return}
+    if(S.cal.state==='ready'){
+      var n=S.cal.events.length;
+      t.textContent='Google Agenda · '+n+(n===1?' evento':' eventos')+' · lido às '+pad(S.cal.at.getHours())+':'+pad(S.cal.at.getMinutes());
+      btn.textContent='Atualizar';btn.disabled=locked()||!!S.proposal;btn.addEventListener('click',loadCal);bar.appendChild(btn);return;
+    }
+    if(S.cal.state==='error'){
+      bar.className='bar err';t.textContent=calErr(S.cal.code)+' Enquanto isso, o dia fica salvo só neste app.';
+      btn.textContent='Tentar de novo';btn.addEventListener('click',loadCal);bar.appendChild(btn);
+    }
+  }
+
+  function render(){
+    var d=parseYmd(S.date),today=ymd(new Date()),cal=isCal();
+    $('title').textContent=new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'numeric',month:'long'}).format(d);
+    $('eyebrow').textContent=S.date===today?'Hoje':(S.date<today?'Dia passado':'Próximo dia');
+    var lk=locked();
+    $('today').disabled=S.date===today||lk;$('prev').disabled=lk;$('next').disabled=lk;
+    renderBar();
+
+    var ev=viewList(),planned=0,done=0;
+    ev.forEach(function(e){planned+=toMin(e.end)-toMin(e.start);if(e.done)done++});
+    var st=$('stats');st.textContent='';
+    if(ev.length){
+      [[ev.length,ev.length===1?'bloco':'blocos'],[dur(planned),'planejadas'],[done+' de '+ev.length,'feitos']].forEach(function(p){
+        var s=el('span');s.appendChild(el('b',null,String(p[0])));s.appendChild(document.createTextNode(' '+p[1]));st.appendChild(s);
+      });
+    }
+    var ad=$('allday');ad.textContent='';
+    if(cal&&S.cal.allday.length){
+      ad.appendChild(document.createTextNode('Dia inteiro: '));
+      S.cal.allday.forEach(function(t){ad.appendChild(el('span','tag',t))});
+    }
+    if(!cal&&S.sample){showNote('Este é um dia de exemplo. Peça "monta meu dia do zero" ou "limpa o dia" para começar o seu.')}
+    else if($('note').textContent.indexOf('exemplo')>-1){showNote('')}
+    $('ask').placeholder=cal?'Peça mudanças para a sua agenda: "move o almoço para as 13h"':'Peça algo para o seu dia: "move a academia para as 18h"';
+
+    var tl=$('timeline');tl.textContent='';
+    if(cal&&S.cal.state==='loading'&&!S.cal.events.length){
+      var ld=el('div','empty');ld.appendChild(el('h2',null,'Carregando seu dia'));ld.appendChild(el('p',null,'Buscando os eventos no Google Agenda.'));tl.appendChild(ld);
+      renderProp();renderStrip();return;
+    }
+    if(!ev.length){
+      var em=el('div','empty');
+      em.appendChild(el('h2',null,cal?'Sua agenda está livre neste dia':'Seu dia está livre'));
+      em.appendChild(el('p',null,'Escreva na caixa abaixo o que você quer. O ChatGPT monta os blocos de horário e você ajusta conversando.'));
+      var chips=el('div','chips');
+      ['Monta meu dia: acordo às 7h, trabalho das 9h às 18h, academia à noite','Bloco de estudo de 2h pela manhã e almoço às 12h30','Dia de descanso, com uma caminhada e leitura'].forEach(function(t){
+        var c=el('button','chip',t);c.type='button';c.addEventListener('click',function(){$('ask').value=t;autosize();$('ask').focus()});chips.appendChild(c);
+      });
+      em.appendChild(chips);tl.appendChild(em);
+      renderProp();renderStrip();return;
+    }
+    var minS=Math.min.apply(null,ev.map(function(e){return toMin(e.start)})),maxE=Math.max.apply(null,ev.map(function(e){return toMin(e.end)}));
+    var h0=Math.min(7,Math.floor(minS/60)),h1=Math.max(21,Math.ceil(maxE/60));
+    var L=layout(ev),Y=scaleY(L,h0,h1);var grid=el('div','grid');grid.style.height=Y(h1*60)+'px';grid.style.marginTop='14px';grid.style.marginBottom='14px';
+    for(var h=h0;h<=h1;h++){
+      var row=el('div','hour');row.style.top=Y(h*60)+'px';row.appendChild(el('span',null,pad(h%24)+':00'));grid.appendChild(row);
+    }
+    var marks=S.proposal?S.proposal.marks:{};
+    L.forEach(function(it){
+      var e=it.e,top=Y(it.s),height=Y(it.f)-top;
+      var b=el('button','ev'+(e.done?' done':'')+(it.lanes>1?' narrow':''));b.type='button';
+      b.style.setProperty('--c','var(--c-'+e.cat+')');
+      b.style.top=(top+1)+'px';b.style.height=(height-3)+'px';
+      b.style.left=(it.lane*100/it.lanes)+'%';b.style.width='calc('+(100/it.lanes)+'% - 4px)';
+      b.setAttribute('aria-pressed',S.selected===e.id?'true':'false');
+      if(marks[e.id])b.setAttribute('data-pend',marks[e.id]);
+      var t=el('div','ev-title');t.appendChild(el('span','ev-dot'));t.appendChild(document.createTextNode(e.title));b.appendChild(t);
+      if(height>=44)b.appendChild(el('div','ev-meta',e.start+' – '+e.end+' · '+CATS[e.cat]+(e.note?' · '+e.note:'')));
+      b.title=e.title+', '+e.start+' às '+e.end;
+      b.addEventListener('click',function(){S.selected=S.selected===e.id?null:e.id;render()});
+      grid.appendChild(b);
+    });
+    var nowLine=null;
+    if(S.date===today){
+      var n=new Date(),nm=n.getHours()*60+n.getMinutes();
+      if(nm>=h0*60&&nm<=h1*60){nowLine=el('div','now');nowLine.style.top=Y(nm)+'px';grid.appendChild(nowLine)}
+    }
+    tl.appendChild(grid);
+    renderProp();renderStrip();
+    if(nowLine&&S.scrolled!==S.date&&(!cal||S.cal.state==='ready')){
+      S.scrolled=S.date;
+      try{nowLine.scrollIntoView({block:'center'})}catch(e){}
+    }
+  }
+
+  function renderProp(){
+    var p=S.proposal,box=$('prop');
+    box.hidden=!p;
+    if(!p)return;
+    var d=p.d,parts=[];
+    if(d.added.length)parts.push(d.added.length+(d.added.length===1?' novo':' novos'));
+    if(d.changed.length)parts.push(d.changed.length+(d.changed.length===1?' alterado':' alterados'));
+    if(d.removed.length)parts.push(d.removed.length+(d.removed.length===1?' removido':' removidos'));
+    var t=$('propText');t.textContent='';
+    var b=el('b',null,'Prévia: '+parts.join(' · '));t.appendChild(b);
+    t.appendChild(document.createTextNode(S.applying?' · '+S.progress:' · só vai para o Google Agenda se você aplicar.'));
+    if(d.removed.length){
+      var names=d.removed.slice(0,4).map(function(e){return e.title}).join(', ')+(d.removed.length>4?' e mais '+(d.removed.length-4):'');
+      t.appendChild(el('span','rm','Saem: '+names));
+    }
+    $('applyBtn').disabled=locked();$('discardBtn').disabled=locked();
+  }
+
+  function renderStrip(){
+    var sel=viewList().filter(function(e){return e.id===S.selected})[0];
+    $('strip').hidden=!sel;
+    if(!sel)return;
+    var pend=S.proposal&&S.proposal.marks[sel.id]==='novo';
+    $('stripText').textContent=sel.title+' · '+sel.start+' – '+sel.end;
+    $('doneBtn').hidden=!!pend;
+    $('doneBtn').textContent=sel.done?'Desmarcar':'Marcar como feito';
+    $('delBtn').textContent=isCal()?'Remover da agenda':'Excluir';
+  }
+
+  function setReply(text,busy,canUndo){
+    var r=$('reply');r.hidden=!text;
+    var t=$('replyText');t.textContent=text||'';t.className='reply-text'+(busy?' busy':'');
+    $('undo').hidden=!canUndo;
+  }
+  function setBusy(b){
+    S.busy=b;
+    var s=$('send');s.textContent=b?'Parar':'Enviar';s.className='send'+(b?' stop':'');s.type=b?'button':'submit';
+    s.disabled=!b&&!S.ask;
+    render();
+  }
+
+  function errText(code){
+    var m={
+      not_granted:'A chave da OpenAI está faltando ou foi recusada. Use o botão "Chave e modelo", no alto da página.',
+      sampling_disabled:'O ChatGPT não está disponível para esta conta.',
+      rate_limited:'Muitos pedidos em pouco tempo ou limite de uso atingido. Tente de novo daqui a pouco.',
+      session_expired:'Sua sessão expirou. Entre de novo e repita o pedido.',
+      invalid_json:'Não consegui entender a resposta. Tente reescrever o pedido de outro jeito.',
+      bad:'A resposta veio incompleta. Tente reescrever o pedido de outro jeito.',
+      refused:'O ChatGPT não atendeu a este pedido. Tente reformular.',
+      empty_completion:'Veio uma resposta vazia. Tente reformular o pedido.'
+    };
+    return m[code]||'Algo deu errado ao falar com o ChatGPT. Tente de novo.';
+  }
+
+  function buildPrompt(text,pe){
+    var now=new Date(),isToday=S.date===ymd(now);
+    var wd=new Intl.DateTimeFormat('pt-BR',{weekday:'long'}).format(parseYmd(S.date));
+    var cal=isCal();
+    return [
+      'Você é o motor de agenda de um app de rotina diária. Responda sempre em português do Brasil.',
+      'Dia exibido: '+S.date+' ('+wd+').'+(isToday?' Agora são '+pad(now.getHours())+':'+pad(now.getMinutes())+' no horário do usuário.':''),
+      cal?'Os blocos abaixo vêm do Google Agenda real do usuário. Suas mudanças aparecem como prévia e só vão para a agenda se o usuário confirmar.':'Os blocos abaixo são a rotina do dia salva no app.',
+      'Blocos atuais do dia (JSON): '+JSON.stringify(pe),
+      'Categorias válidas: trabalho, saude, pessoal, social, descanso.',
+      'Pedido do usuário: '+JSON.stringify(text),
+      '',
+      'Aplique o pedido e devolva a lista COMPLETA e final de blocos deste dia, ordenada por início.',
+      'Regras: horários em HH:MM de 24h; o fim vem depois do início e tudo no mesmo dia; sem sobreposição, a menos que o usuário peça; mantenha os blocos que o pedido não menciona, com os mesmos id e done; para um bloco que já existe, repita o id dele exatamente; blocos novos recebem um id novo curto como "n1"; blocos com fixo:true atravessam a meia-noite e não podem mudar de horário; título de até 60 caracteres; note é opcional e tem até 80 caracteres. Se o pedido for ambíguo, escolha a leitura mais razoável e diga qual na resposta. Se o pedido não for sobre a rotina, responda em uma frase e devolva a lista sem mudanças. Se o pedido for para outro dia, diga que é preciso abrir esse dia primeiro e devolva a lista sem mudanças.',
+      'Responda somente com JSON neste formato: {"reply":"uma ou duas frases dizendo o que mudou","events":[{"id":"e1","title":"Almoço","start":"12:30","end":"13:30","cat":"pessoal","done":false,"note":""}]}'
+    ].join('\n');
+  }
+
+  function send(text){
+    if(!S.ask||locked()||!text.trim())return;
+    var base=viewList(),refs={},byId={},cal=isCal();
+    var pe=base.map(function(e,i){
+      var r='e'+(i+1);refs[r]=e.id;byId[e.id]=e;
+      var o={id:r,title:e.title,start:e.start,end:e.end,cat:e.cat,done:!!e.done,note:e.note||''};
+      if(e.fixo)o.fixo=true;
+      return o;
+    });
+    var before=S.events.slice(),beforeSample=S.sample;
+    ctl=new AbortController();
+    setReply('Pensando…',true,false);
+    setBusy(true);
+    S.ask.json(buildPrompt(text.trim(),pe),{cache:false,signal:ctl.signal}).then(function(out){
+      var list=clean(out&&out.events);
+      if(!list)throw{code:'bad'};
+      list=list.map(function(e){
+        var orig=Object.prototype.hasOwnProperty.call(refs,e.id)?byId[refs[e.id]]:null;
+        e.id=orig?orig.id:rid();
+        if(orig&&orig.fixo){e.start=orig.start;e.end=orig.end;e.fixo=true}
+        return e;
+      });
+      var reply=String((out&&out.reply)||'Pronto.').slice(0,500);
+      $('ask').value='';autosize();
+      if(cal){
+        var changed=setProposal(list);
+        setBusy(false);
+        setReply(changed?reply:reply+'\n(Nada mudou na agenda.)',false,false);
+      }else{
+        S.undo={events:before,sample:beforeSample};
+        S.events=list;S.sample=false;S.selected=null;
+        persistLocal();
+        setBusy(false);
+        setReply(reply,false,true);
+      }
+    }).catch(function(e){
+      setBusy(false);
+      if(e&&e.code==='cancelled'){setReply('Pedido cancelado.',false,false);return}
+      setReply(errText(e&&e.code),false,false);
+    });
+  }
+
+  /* Gravar na agenda */
+  async function apply(){
+    var p=S.proposal;
+    if(!p||locked()||!S.mcp)return;
+    var orig={};S.cal.events.forEach(function(e){orig[e.id]=e});
+    var ops=[];
+    p.d.removed.forEach(function(e){ops.push({t:'delete_event',i:{eventId:e.id}})});
+    p.d.changed.forEach(function(e){
+      var o=orig[e.id],i={eventId:e.id};
+      if(e.title!==o.title)i.summary=e.title;
+      if(!o.fixo&&(e.start!==o.start||e.end!==o.end)){i.startTime=S.date+'T'+e.start+':00';i.endTime=S.date+'T'+e.end+':00'}
+      if(e.cat!==o.cat)i.colorId=CATCOLOR[e.cat];
+      ops.push({t:'update_event',i:i});
+    });
+    p.d.added.forEach(function(e){
+      var i={summary:e.title,startTime:S.date+'T'+e.start+':00',endTime:S.date+'T'+e.end+':00',colorId:CATCOLOR[e.cat]};
+      if(e.note)i.description=e.note;
+      ops.push({t:'create_event',i:i});
+    });
+    S.applying=true;var ok=0,fail=0,fatal=null;
+    for(var k=0;k<ops.length;k++){
+      S.progress='aplicando '+(k+1)+' de '+ops.length+'…';renderProp();$('applyBtn').disabled=true;$('discardBtn').disabled=true;
+      try{await S.mcp.callTool(SERVER,ops[k].t,ops[k].i,{cache:false});ok++}
+      catch(e){fail++;if(e&&FATAL[e.code]){fatal=e.code;fail+=ops.length-k-1;break}}
+    }
+    S.applying=false;S.proposal=null;S.selected=null;
+    var msg=ok===ops.length?'Pronto, '+ok+(ok===1?' mudança aplicada':' mudanças aplicadas')+' no Google Agenda.':ok+' de '+ops.length+' mudanças aplicadas; '+fail+' não foram.'+(fatal?' '+calErr(fatal):' A agenda abaixo mostra o que ficou.');
+    setReply(msg,false,false);
+    await loadCal();
+  }
+
+  function autosize(){var t=$('ask');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,120)+'px';if(!S.busy)$('send').disabled=!S.ask}
+
+  $('form').addEventListener('submit',function(ev){ev.preventDefault();send($('ask').value)});
+  $('send').addEventListener('click',function(){if(S.busy&&ctl)ctl.abort()});
+  $('ask').addEventListener('input',autosize);
+  $('ask').addEventListener('keydown',function(ev){
+    if(ev.key==='Enter'&&!ev.shiftKey&&!ev.isComposing){ev.preventDefault();$('form').requestSubmit()}
+  });
+  $('undo').addEventListener('click',function(){
+    if(!S.undo)return;
+    S.events=S.undo.events;S.sample=S.undo.sample;S.undo=null;S.selected=null;
+    persistLocal();render();setReply('Voltei ao que estava antes.',false,false);
+  });
+  $('applyBtn').addEventListener('click',apply);
+  $('discardBtn').addEventListener('click',function(){if(locked())return;S.proposal=null;S.selected=null;render();setReply('Descartei a prévia. Nada mudou na agenda.',false,false)});
+  $('doneBtn').addEventListener('click',function(){
+    if(isCal()){
+      if(S.selected&&S.cal.events.some(function(e){return e.id===S.selected})){
+        if(S.done[S.selected])delete S.done[S.selected];else S.done[S.selected]=true;
+        persistDone();
+      }
+    }else{
+      S.events=S.events.map(function(e){return e.id===S.selected?Object.assign({},e,{done:!e.done}):e});
+      S.sample=false;persistLocal();
+    }
+    render();
+  });
+  $('delBtn').addEventListener('click',function(){
+    var list=viewList(),gone=list.filter(function(e){return e.id===S.selected})[0];
+    if(!gone||locked())return;
+    var rest=list.filter(function(e){return e.id!==S.selected});
+    if(isCal()){
+      var changed=setProposal(rest);
+      S.selected=null;render();
+      setReply(changed?'Marquei "'+gone.title+'" para sair. Confira a prévia e aplique para remover da agenda.':'Nada mudou na agenda.',false,false);
+    }else{
+      S.undo={events:S.events.slice(),sample:S.sample};
+      S.events=rest;S.selected=null;S.sample=false;persistLocal();render();
+      setReply('Excluí "'+gone.title+'".',false,true);
+    }
+  });
+  $('closeBtn').addEventListener('click',function(){S.selected=null;render()});
+
+  function openDay(){
+    S.proposal=null;S.cal.events=[];S.cal.allday=[];
+    S.cal.state=S.mcp?'loading':'idle';
+    watchDay();
+    if(S.mcp)loadCal();
+  }
+  function go(delta){S.date=addDays(S.date,delta);setReply('',false,false);openDay()}
+  $('prev').addEventListener('click',function(){if(!locked())go(-1)});
+  $('next').addEventListener('click',function(){if(!locked())go(1)});
+  $('today').addEventListener('click',function(){if(locked())return;S.date=ymd(new Date());setReply('',false,false);openDay()});
+
+  if(window.ResizeObserver){new ResizeObserver(function(){
+    document.documentElement.style.setProperty('--dock-h',$('dock').offsetHeight+'px');
+  }).observe($('dock'))}
+  setInterval(function(){if(S.date===ymd(new Date())&&!locked()&&viewList().length)render()},60000);
+
+  /* Conversa sobre a rotina */
+  var chat={turns:[],busy:false,ctl:null};
+  function chatPrompt(){
+    var now=new Date();
+    return ['Você conversa com o usuário sobre a rotina dele em um app de agenda. Responda em português do Brasil, de forma direta e amigável, em poucos parágrafos curtos, sem listas longas.',
+      'Dia exibido: '+S.date+(S.date===ymd(now)?'. Agora são '+pad(now.getHours())+':'+pad(now.getMinutes())+'.':'.')+(isCal()?' Os blocos vêm do Google Agenda dele.':''),
+      'Blocos do dia (JSON): '+JSON.stringify(viewList().map(function(e){return{title:e.title,start:e.start,end:e.end,cat:e.cat,done:!!e.done}})),
+      'Você só conversa e não altera nada. Se o usuário quiser mudar a agenda, diga para escrever o pedido na caixa de pedidos, lá embaixo. Se perguntarem de outro dia, diga que é preciso abrir esse dia primeiro. Não invente compromissos que não estão na lista.'].join('\n');
+  }
+  function addMsg(kind,text){var m=el('div','msg '+kind,text),l=$('clog');l.appendChild(m);l.scrollTop=l.scrollHeight;return m}
+  function sendChat(text){
+    text=text.trim();
+    if(!S.ask||chat.busy||!text)return;
+    chat.busy=true;chat.turns.push({role:'user',content:text});
+    addMsg('user',text);var bub=addMsg('bot busy','Pensando…');
+    $('cin').value='';$('csend').textContent='Parar';
+    chat.ctl=new AbortController();
+    var input=[{role:'user',content:chatPrompt()}].concat(chat.turns.slice(-12));
+    S.ask(input,{cache:false,signal:chat.ctl.signal,onText:function(u){bub.className='msg bot';bub.textContent=u.text;$('clog').scrollTop=$('clog').scrollHeight}}).then(function(r){
+      chat.turns.push({role:'assistant',content:r.text});bub.className='msg bot';bub.textContent=r.text;
+    }).catch(function(e){
+      bub.className='msg bot';
+      if(e&&e.text){bub.textContent=e.text;chat.turns.push({role:'assistant',content:e.text})}
+      else bub.textContent=(e&&e.code==='cancelled')?'Cancelado.':errText(e&&e.code);
+    }).then(function(){chat.busy=false;chat.ctl=null;$('csend').textContent='Enviar';$('clog').scrollTop=$('clog').scrollHeight});
+  }
+  $('cform').addEventListener('submit',function(ev){
+    ev.preventDefault();
+    if(chat.busy){if(chat.ctl)chat.ctl.abort();return}
+    sendChat($('cin').value);
+  });
+  $('cin').addEventListener('keydown',function(ev){
+    if(ev.key==='Enter'&&!ev.shiftKey&&!ev.isComposing){ev.preventDefault();$('cform').requestSubmit()}
+  });
+
+  /* Início */
+  S.date=ymd(new Date());
+  $('send').disabled=true;
+  watchDay();
+
+  var c=window.claude;
+  if(c&&c.use){
+    Promise.all([c.use('sample'),c.use('db'),c.use('user'),c.use('mcp')]).then(function(r){
+      S.ask=r[0];S.db=r[1];S.mcp=r[3];S.mcpChecked=true;
+      if(!S.ask){$('cin').disabled=true;$('csend').disabled=true;$('ask').disabled=true;$('ask').placeholder='Os pedidos precisam do ChatGPT, que não está disponível aqui.'}
+      autosize();
+      return r[2]&&r[2].id?r[2].id():null;
+    }).then(function(id){
+      if(id&&S.db){S.uid=id}
+      else if(S.db&&!id){S.db=null;showNote('Não consegui identificar você. Os dias ficam salvos só neste navegador.')}
+      openDay();
+    }).catch(function(){S.mcpChecked=true;render()});
+  }else{
+    S.mcpChecked=true;
+    $('ask').disabled=true;$('ask').placeholder='Abra este app pelo ChatGPT para fazer pedidos.';$('cin').disabled=true;$('csend').disabled=true;
+    render();
+  }
+})();
+</script>
+
+<script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})</script>
+</body></html>
