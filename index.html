@@ -831,37 +831,45 @@ textarea::placeholder{color:var(--muted)}
     else{S.undo={events:S.events.slice(),sample:S.sample};S.events=clean(next)||[];S.sample=false;persistLocal();render();setReply(msg,false,true)}
   }
   function attachDrag(b,e,top,Y,h0,h1){
-    var tm=null,drag=null,sx=0,sy=0,tn=b.querySelector('.ev-title');
+    var tm=null,drag=null,sx=0,sy=0,lastTouch=0,tn=b.querySelector('.ev-title');
     function cancel(){clearTimeout(tm);tm=null}
-    b.addEventListener('contextmenu',function(ev){ev.preventDefault()});
-    b.addEventListener('touchmove',function(ev){if(drag)ev.preventDefault()},{passive:false});
-    b.addEventListener('pointerdown',function(ev){
-      if(locked()||ev.button>0)return;
-      sx=ev.clientX;sy=ev.clientY;var id=ev.pointerId;
+    function begin(x,y){
+      if(locked())return;sx=x;sy=y;cancel();
       tm=setTimeout(function(){tm=null;
         drag={y0:sy,dur:toMin(e.end)-toMin(e.start),s:toMin(e.start),ns:null};
-        try{b.setPointerCapture(id)}catch(x){}
         b.classList.add('dragging');if(navigator.vibrate)navigator.vibrate(15);
       },350);
-    });
-    b.addEventListener('pointermove',function(ev){
-      if(tm){if(Math.abs(ev.clientX-sx)>8||Math.abs(ev.clientY-sy)>8)cancel();return}
-      if(!drag)return;
-      var dy=ev.clientY-drag.y0,target=top+dy,best=drag.s,bd=1e9,lo=h0*60,hi=h1*60-drag.dur;
+    }
+    function move(x,y){
+      if(tm){if(Math.abs(x-sx)>8||Math.abs(y-sy)>8)cancel();return false}
+      if(!drag)return false;
+      var dy=y-drag.y0,target=top+dy,best=drag.s,bd=1e9,lo=h0*60,hi=h1*60-drag.dur;
       for(var m=lo;m<=hi;m+=5){var d=Math.abs(Y(m)-target);if(d<bd){bd=d;best=m}}
       drag.ns=best;b.style.transform='translateY('+dy+'px)';
       if(tn&&tn.lastChild)tn.lastChild.textContent=e.title+' · '+fmt(best)+'–'+fmt(best+drag.dur);
-    });
-    function end(ev,abort){
+      return true;
+    }
+    function finish(abort){
       cancel();if(!drag)return;
-      var d=drag;drag=null;b._dragged=true;setTimeout(function(){b._dragged=false},120);
+      var d=drag;drag=null;b._dragged=true;setTimeout(function(){b._dragged=false},400);
       b.classList.remove('dragging');b.style.transform='';
       if(abort||d.ns==null||d.ns===d.s){render();return}
       applyMove(e,d.ns,d.ns+d.dur);
     }
-    b.addEventListener('pointerup',function(ev){end(ev,false)});
-    b.addEventListener('pointercancel',function(ev){end(ev,true)});
+    b.addEventListener('contextmenu',function(ev){ev.preventDefault()});
+    b.addEventListener('touchstart',function(ev){lastTouch=Date.now();var t=ev.touches[0];begin(t.clientX,t.clientY)},{passive:true});
+    b.addEventListener('touchmove',function(ev){var t=ev.touches[0];if(move(t.clientX,t.clientY)||drag){if(ev.cancelable)ev.preventDefault()}},{passive:false});
+    b.addEventListener('touchend',function(ev){lastTouch=Date.now();if(drag&&ev.cancelable)ev.preventDefault();finish(false)});
+    b.addEventListener('touchcancel',function(){finish(true)});
+    b.addEventListener('mousedown',function(ev){
+      if(ev.button!==0||Date.now()-lastTouch<700)return;
+      begin(ev.clientX,ev.clientY);
+      function mm(e2){move(e2.clientX,e2.clientY)}
+      function mu(){document.removeEventListener('mousemove',mm);document.removeEventListener('mouseup',mu);finish(false)}
+      document.addEventListener('mousemove',mm);document.addEventListener('mouseup',mu);
+    });
   }
+
   $('mvBtn').addEventListener('click',function(){
     var e=viewList().filter(function(x){return x.id===S.selected})[0];if(!e||locked())return;
     var b=$('mvBox');b.hidden=!b.hidden;$('mvS').value=e.start;$('mvE').value=e.end;
@@ -959,5 +967,32 @@ textarea::placeholder{color:var(--muted)}
 })();
 </script>
 
-<script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})</script>
+<script>(function(){
+  if(!('serviceWorker' in navigator))return;
+  var had=!!navigator.serviceWorker.controller,reloading=false;
+  function banner(w){
+    if(document.getElementById('upd'))return;
+    var d=document.createElement('div');d.id='upd';
+    d.style.cssText='position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:99;background:#1f2937;color:#fff;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center;font:14px system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+    var t=document.createElement('span');t.style.flex='1';t.textContent='Nova versão disponível';d.appendChild(t);
+    var b=document.createElement('button');b.type='button';b.textContent='Atualizar';
+    b.style.cssText='background:#60a5fa;color:#111;border:0;border-radius:8px;padding:6px 12px;font-weight:600';
+    b.onclick=function(){b.textContent='Atualizando…';w.postMessage('skip')};
+    d.appendChild(b);document.body.appendChild(d);
+  }
+  navigator.serviceWorker.addEventListener('controllerchange',function(){if(!had||reloading)return;reloading=true;location.reload()});
+  addEventListener('load',function(){
+    navigator.serviceWorker.register('sw.js').then(function(reg){
+      if(reg.waiting&&navigator.serviceWorker.controller)banner(reg.waiting);
+      reg.addEventListener('updatefound',function(){
+        var w=reg.installing;if(!w)return;
+        w.addEventListener('statechange',function(){if(w.state==='installed'&&navigator.serviceWorker.controller)banner(w)});
+      });
+      function chk(){reg.update().catch(function(){})}
+      document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()});
+      setInterval(chk,1800000);
+    }).catch(function(){});
+  });
+})();</script>
+
 </body></html>
