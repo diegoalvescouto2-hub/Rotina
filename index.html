@@ -72,6 +72,8 @@ h1{font-family:var(--font-display);font-weight:700;font-size:clamp(26px,6vw,38px
   border-radius:6px;padding:3px 8px;text-align:left;overflow:hidden;
   display:flex;flex-direction:column;gap:0;min-width:0;
 }
+.ev{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ev.dragging{opacity:.92;box-shadow:0 8px 20px rgba(0,0,0,.35);cursor:grabbing;transition:none;z-index:5}
 .ev:hover{border-color:var(--c)}
 .ev[aria-pressed="true"]{border-color:var(--c);box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 40%,transparent)}
 .ev[data-pend]{border-style:dashed;border-color:var(--c)}
@@ -261,6 +263,8 @@ textarea::placeholder{color:var(--muted)}
     <div class="strip" id="strip" hidden>
       <span class="grow" id="stripText"></span>
       <button class="link" id="doneBtn" type="button">Marcar como feito</button>
+      <button class="link" id="mvBtn" type="button">Mover</button>
+      <span id="mvBox" hidden style="display:inline-flex;gap:6px;align-items:center"><input type="time" id="mvS" aria-label="Início"> – <input type="time" id="mvE" aria-label="Fim"> <button class="link" id="mvOk" type="button">Salvar</button></span>
       <button class="link danger" id="delBtn" type="button">Excluir</button>
       <button class="link" id="closeBtn" type="button" style="color:var(--muted)">Fechar</button>
     </div>
@@ -612,7 +616,8 @@ textarea::placeholder{color:var(--muted)}
       var t=el('div','ev-title');t.appendChild(el('span','ev-dot'));t.appendChild(document.createTextNode(e.title));b.appendChild(t);
       if(height>=44)b.appendChild(el('div','ev-meta',e.start+' – '+e.end+' · '+CATS[e.cat]+(e.note?' · '+e.note:'')));
       b.title=e.title+', '+e.start+' às '+e.end;
-      b.addEventListener('click',function(){S.selected=S.selected===e.id?null:e.id;render()});
+      b.addEventListener('click',function(){if(b._dragged)return;S.selected=S.selected===e.id?null:e.id;render()});
+      attachDrag(b,e,top,Y,h0,h1);
       grid.appendChild(b);
     });
     var nowLine=null;
@@ -646,6 +651,7 @@ textarea::placeholder{color:var(--muted)}
     $('applyBtn').disabled=locked();$('discardBtn').disabled=locked();
   }
 
+  var mvFor=null;
   function renderStrip(){
     var sel=viewList().filter(function(e){return e.id===S.selected})[0];
     $('strip').hidden=!sel;
@@ -654,6 +660,8 @@ textarea::placeholder{color:var(--muted)}
     $('stripText').textContent=sel.title+' · '+sel.start+' – '+sel.end;
     $('doneBtn').hidden=!!pend;
     $('doneBtn').textContent=sel.done?'Desmarcar':'Marcar como feito';
+    if(mvFor!==sel.id){mvFor=sel.id;$('mvBox').hidden=true}
+    $('mvBtn').hidden=!!pend;
     $('delBtn').textContent=isCal()?'Remover da agenda':'Excluir';
   }
 
@@ -814,6 +822,64 @@ textarea::placeholder{color:var(--muted)}
       S.events=rest;S.selected=null;S.sample=false;persistLocal();render();
       setReply('Excluí "'+gone.title+'".',false,true);
     }
+  });
+
+
+  function applyMove(cur,s,f){
+    var list=viewList(),next=list.map(function(x){return x.id===cur.id?Object.assign({},x,{start:fmt(s),end:fmt(f)}):x}),msg='Movi "'+cur.title+'" para '+fmt(s)+'–'+fmt(f)+'.';
+    if(isCal()){setProposal(next);render();setReply(msg+' Confira a prévia e aplique na agenda.',false,false)}
+    else{S.undo={events:S.events.slice(),sample:S.sample};S.events=clean(next)||[];S.sample=false;persistLocal();render();setReply(msg,false,true)}
+  }
+  function attachDrag(b,e,top,Y,h0,h1){
+    var tm=null,drag=null,sx=0,sy=0,tn=b.querySelector('.ev-title');
+    function cancel(){clearTimeout(tm);tm=null}
+    b.addEventListener('contextmenu',function(ev){ev.preventDefault()});
+    b.addEventListener('touchmove',function(ev){if(drag)ev.preventDefault()},{passive:false});
+    b.addEventListener('pointerdown',function(ev){
+      if(locked()||ev.button>0)return;
+      sx=ev.clientX;sy=ev.clientY;var id=ev.pointerId;
+      tm=setTimeout(function(){tm=null;
+        drag={y0:sy,dur:toMin(e.end)-toMin(e.start),s:toMin(e.start),ns:null};
+        try{b.setPointerCapture(id)}catch(x){}
+        b.classList.add('dragging');if(navigator.vibrate)navigator.vibrate(15);
+      },350);
+    });
+    b.addEventListener('pointermove',function(ev){
+      if(tm){if(Math.abs(ev.clientX-sx)>8||Math.abs(ev.clientY-sy)>8)cancel();return}
+      if(!drag)return;
+      var dy=ev.clientY-drag.y0,target=top+dy,best=drag.s,bd=1e9,lo=h0*60,hi=h1*60-drag.dur;
+      for(var m=lo;m<=hi;m+=5){var d=Math.abs(Y(m)-target);if(d<bd){bd=d;best=m}}
+      drag.ns=best;b.style.transform='translateY('+dy+'px)';
+      if(tn&&tn.lastChild)tn.lastChild.textContent=e.title+' · '+fmt(best)+'–'+fmt(best+drag.dur);
+    });
+    function end(ev,abort){
+      cancel();if(!drag)return;
+      var d=drag;drag=null;b._dragged=true;setTimeout(function(){b._dragged=false},120);
+      b.classList.remove('dragging');b.style.transform='';
+      if(abort||d.ns==null||d.ns===d.s){render();return}
+      applyMove(e,d.ns,d.ns+d.dur);
+    }
+    b.addEventListener('pointerup',function(ev){end(ev,false)});
+    b.addEventListener('pointercancel',function(ev){end(ev,true)});
+  }
+  $('mvBtn').addEventListener('click',function(){
+    var e=viewList().filter(function(x){return x.id===S.selected})[0];if(!e||locked())return;
+    var b=$('mvBox');b.hidden=!b.hidden;$('mvS').value=e.start;$('mvE').value=e.end;
+  });
+  $('mvS').addEventListener('change',function(){
+    var e=viewList().filter(function(x){return x.id===S.selected})[0];if(!e)return;
+    var d=toMin(e.end)-toMin(e.start),n=toMin($('mvS').value);if(n==null)return;
+    $('mvE').value=fmt(Math.min(n+d,1439));
+  });
+  $('mvOk').addEventListener('click',function(){
+    var list=viewList(),cur=list.filter(function(x){return x.id===S.selected})[0];if(!cur||locked())return;
+    var s=toMin($('mvS').value),f=toMin($('mvE').value);
+    if(s==null||f==null||f<=s){showNote('Horário inválido: o fim precisa ser depois do início.');return}
+    showNote('');
+    var next=list.map(function(x){return x.id===cur.id?Object.assign({},x,{start:fmt(s),end:fmt(f)}):x});
+    $('mvBox').hidden=true;
+    if(isCal()){setProposal(next);render();setReply('Movi \"'+cur.title+'\" para '+fmt(s)+'–'+fmt(f)+'. Confira a prévia e aplique na agenda.',false,false)}
+    else{S.undo={events:S.events.slice(),sample:S.sample};S.events=clean(next)||[];S.sample=false;persistLocal();render();setReply('Movi \"'+cur.title+'\" para '+fmt(s)+'–'+fmt(f)+'.',false,true)}
   });
   $('closeBtn').addEventListener('click',function(){S.selected=null;render()});
 
