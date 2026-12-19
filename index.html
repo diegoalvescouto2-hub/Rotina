@@ -263,6 +263,7 @@ textarea::placeholder{color:var(--muted)}
     <div class="strip" id="strip" hidden>
       <span class="grow" id="stripText"></span>
       <button class="link" id="doneBtn" type="button">Marcar como feito</button>
+      <button class="link" id="multiBtn" type="button">Selecionar vários</button>
       <button class="link" id="mvBtn" type="button">Mover</button>
       <span id="mvBox" hidden style="display:inline-flex;gap:6px;align-items:center"><input type="time" id="mvS" aria-label="Início"> – <input type="time" id="mvE" aria-label="Fim"> <button class="link" id="mvOk" type="button">Salvar</button></span>
       <button class="link danger" id="delBtn" type="button">Excluir</button>
@@ -340,7 +341,7 @@ textarea::placeholder{color:var(--muted)}
     S.events=l?(clean(l.events)||[]):[];
     S.sample=!!(l&&l.sample);
     S.done=(c&&c.done&&typeof c.done==='object')?c.done:{};
-    S.selected=null;S.undo=null;
+    S.selected=null;S.multi=null;S.undo=null;
     showNote('');render();
     if(!S.db||!S.uid)return;
     var coll=S.db.collection('data/users/'+S.uid),loading=true;
@@ -439,7 +440,7 @@ textarea::placeholder{color:var(--muted)}
     var d=diff(list);
     if(!d.added.length&&!d.changed.length&&!d.removed.length){S.proposal=null;return false}
     var marks={};d.added.forEach(function(e){marks[e.id]='novo'});d.changed.forEach(function(e){marks[e.id]='alterado'});
-    S.proposal={events:list,d:d,marks:marks};S.selected=null;
+    S.proposal={events:list,d:d,marks:marks};S.selected=null;S.multi=null;
     return true;
   }
 
@@ -604,19 +605,19 @@ textarea::placeholder{color:var(--muted)}
     for(var h=h0;h<=h1;h++){
       var row=el('div','hour');row.style.top=Y(h*60)+'px';row.appendChild(el('span',null,pad(h%24)+':00'));grid.appendChild(row);
     }
-    var marks=S.proposal?S.proposal.marks:{};
+    var marks=S.proposal?S.proposal.marks:{};BLK={};
     L.forEach(function(it){
       var e=it.e,top=Y(it.s),height=Y(it.f)-top;
       var b=el('button','ev'+(e.done?' done':'')+(it.lanes>1?' narrow':''));b.type='button';
       b.style.setProperty('--c','var(--c-'+e.cat+')');
       b.style.top=(top+1)+'px';b.style.height=(height-3)+'px';
       b.style.left=(it.lane*100/it.lanes)+'%';b.style.width='calc('+(100/it.lanes)+'% - 4px)';
-      b.setAttribute('aria-pressed',S.selected===e.id?'true':'false');
+      b.setAttribute('aria-pressed',((S.selected===e.id&&!S.multi)||(S.multi&&S.multi[e.id]))?'true':'false');BLK[e.id]=b;
       if(marks[e.id])b.setAttribute('data-pend',marks[e.id]);
       var t=el('div','ev-title');t.appendChild(el('span','ev-dot'));t.appendChild(document.createTextNode(e.title));b.appendChild(t);
       if(height>=44)b.appendChild(el('div','ev-meta',e.start+' – '+e.end+' · '+CATS[e.cat]+(e.note?' · '+e.note:'')));
       b.title=e.title+', '+e.start+' às '+e.end;
-      b.addEventListener('click',function(){if(b._dragged)return;S.selected=S.selected===e.id?null:e.id;render()});
+      b.addEventListener('click',function(){if(b._dragged)return;if(S.multi){if(S.multi[e.id])delete S.multi[e.id];else S.multi[e.id]=true;S.selected=e.id;if(!Object.keys(S.multi).length){S.multi=null;S.selected=null}render();return}S.selected=S.selected===e.id?null:e.id;render()});
       attachDrag(b,e,top,Y,h0,h1);
       grid.appendChild(b);
     });
@@ -654,6 +655,10 @@ textarea::placeholder{color:var(--muted)}
   var mvFor=null;
   function renderStrip(){
     var sel=viewList().filter(function(e){return e.id===S.selected})[0];
+    if(S.multi){var mn=viewList().filter(function(x){return S.multi[x.id]}).length;
+      if(!mn){S.multi=null}else{$('strip').hidden=false;$('stripText').textContent=mn+(mn===1?' selecionado':' selecionados')+' · toque para marcar mais; segure e arraste para mover';
+        $('doneBtn').hidden=true;$('mvBtn').hidden=true;$('mvBox').hidden=true;$('multiBtn').hidden=true;$('delBtn').textContent=isCal()?'Remover da agenda':'Excluir';return}}
+    $('multiBtn').hidden=false;
     $('strip').hidden=!sel;
     if(!sel)return;
     var pend=S.proposal&&S.proposal.marks[sel.id]==='novo';
@@ -739,7 +744,7 @@ textarea::placeholder{color:var(--muted)}
         setReply(changed?reply:reply+'\n(Nada mudou na agenda.)',false,false);
       }else{
         S.undo={events:before,sample:beforeSample};
-        S.events=list;S.sample=false;S.selected=null;
+        S.events=list;S.sample=false;S.selected=null;S.multi=null;
         persistLocal();
         setBusy(false);
         setReply(reply,false,true);
@@ -776,7 +781,7 @@ textarea::placeholder{color:var(--muted)}
       try{await S.mcp.callTool(SERVER,ops[k].t,ops[k].i,{cache:false});ok++}
       catch(e){fail++;if(e&&FATAL[e.code]){fatal=e.code;fail+=ops.length-k-1;break}}
     }
-    S.applying=false;S.proposal=null;S.selected=null;
+    S.applying=false;S.proposal=null;S.selected=null;S.multi=null;
     var msg=ok===ops.length?'Pronto, '+ok+(ok===1?' mudança aplicada':' mudanças aplicadas')+' no Google Agenda.':ok+' de '+ops.length+' mudanças aplicadas; '+fail+' não foram.'+(fatal?' '+calErr(fatal):' A agenda abaixo mostra o que ficou.');
     setReply(msg,false,false);
     await loadCal();
@@ -792,11 +797,11 @@ textarea::placeholder{color:var(--muted)}
   });
   $('undo').addEventListener('click',function(){
     if(!S.undo)return;
-    S.events=S.undo.events;S.sample=S.undo.sample;S.undo=null;S.selected=null;
+    S.events=S.undo.events;S.sample=S.undo.sample;S.undo=null;S.selected=null;S.multi=null;
     persistLocal();render();setReply('Voltei ao que estava antes.',false,false);
   });
   $('applyBtn').addEventListener('click',apply);
-  $('discardBtn').addEventListener('click',function(){if(locked())return;S.proposal=null;S.selected=null;render();setReply('Descartei a prévia. Nada mudou na agenda.',false,false)});
+  $('discardBtn').addEventListener('click',function(){if(locked())return;S.proposal=null;S.selected=null;S.multi=null;render();setReply('Descartei a prévia. Nada mudou na agenda.',false,false)});
   $('doneBtn').addEventListener('click',function(){
     if(isCal()){
       if(S.selected&&S.cal.events.some(function(e){return e.id===S.selected})){
@@ -810,16 +815,17 @@ textarea::placeholder{color:var(--muted)}
     render();
   });
   $('delBtn').addEventListener('click',function(){
-    var list=viewList(),gone=list.filter(function(e){return e.id===S.selected})[0];
+    var list=viewList(),M=S.multi,gone=list.filter(function(e){return M?M[e.id]:e.id===S.selected})[0];
     if(!gone||locked())return;
-    var rest=list.filter(function(e){return e.id!==S.selected});
+    if(M)gone={title:list.filter(function(e){return M[e.id]}).length+' compromissos'};
+    var rest=list.filter(function(e){return M?!M[e.id]:e.id!==S.selected});
     if(isCal()){
       var changed=setProposal(rest);
-      S.selected=null;render();
+      S.selected=null;S.multi=null;render();
       setReply(changed?'Marquei "'+gone.title+'" para sair. Confira a prévia e aplique para remover da agenda.':'Nada mudou na agenda.',false,false);
     }else{
       S.undo={events:S.events.slice(),sample:S.sample};
-      S.events=rest;S.selected=null;S.sample=false;persistLocal();render();
+      S.events=rest;S.selected=null;S.multi=null;S.sample=false;persistLocal();render();
       setReply('Excluí "'+gone.title+'".',false,true);
     }
   });
@@ -830,31 +836,44 @@ textarea::placeholder{color:var(--muted)}
     if(isCal()){setProposal(next);render();setReply(msg+' Confira a prévia e aplique na agenda.',false,false)}
     else{S.undo={events:S.events.slice(),sample:S.sample};S.events=clean(next)||[];S.sample=false;persistLocal();render();setReply(msg,false,true)}
   }
+  var BLK={};
+  function applyShift(ids,delta){
+    var list=viewList(),n=0,next=list.map(function(x){
+      if(!ids[x.id])return x;n++;
+      return Object.assign({},x,{start:fmt(toMin(x.start)+delta),end:fmt(toMin(x.end)+delta)});
+    }),msg='Movi '+n+(n===1?' compromisso ':' compromissos ')+Math.abs(delta)+' min para '+(delta<0?'cima':'baixo')+'.';
+    if(isCal()){setProposal(next);render();setReply(msg+' Confira a prévia e aplique na agenda.',false,false)}
+    else{S.undo={events:S.events.slice(),sample:S.sample};S.events=clean(next)||[];S.sample=false;persistLocal();render();setReply(msg,false,true)}
+  }
   function attachDrag(b,e,top,Y,h0,h1){
     var tm=null,drag=null,sx=0,sy=0,lastTouch=0,tn=b.querySelector('.ev-title');
     function cancel(){clearTimeout(tm);tm=null}
     function begin(x,y){
       if(locked())return;sx=x;sy=y;cancel();
       tm=setTimeout(function(){tm=null;
-        drag={y0:sy,dur:toMin(e.end)-toMin(e.start),s:toMin(e.start),ns:null};
-        b.classList.add('dragging');if(navigator.vibrate)navigator.vibrate(15);
+        var s=toMin(e.start),f=toMin(e.end),M=(S.multi&&S.multi[e.id])?S.multi:null,gs=s,gf=f,ids={};ids[e.id]=1;
+        if(M){ids={};viewList().forEach(function(x){if(M[x.id]){ids[x.id]=1;gs=Math.min(gs,toMin(x.start));gf=Math.max(gf,toMin(x.end))}})}
+        drag={y0:sy,s:s,ns:null,ids:ids,multi:!!M,dmin:h0*60-gs,dmax:h1*60-gf};
+        Object.keys(ids).forEach(function(id){if(BLK[id])BLK[id].classList.add('dragging')});
+        if(navigator.vibrate)navigator.vibrate(15);
       },350);
     }
     function move(x,y){
       if(tm){if(Math.abs(x-sx)>8||Math.abs(y-sy)>8)cancel();return false}
       if(!drag)return false;
-      var dy=y-drag.y0,target=top+dy,best=drag.s,bd=1e9,lo=h0*60,hi=h1*60-drag.dur;
-      for(var m=lo;m<=hi;m+=5){var d=Math.abs(Y(m)-target);if(d<bd){bd=d;best=m}}
-      drag.ns=best;b.style.transform='translateY('+dy+'px)';
-      if(tn&&tn.lastChild)tn.lastChild.textContent=e.title+' · '+fmt(best)+'–'+fmt(best+drag.dur);
+      var dy=y-drag.y0,target=top+dy,best=drag.s,bd=1e9;
+      for(var m=drag.s+drag.dmin;m<=drag.s+drag.dmax;m+=5){var d=Math.abs(Y(m)-target);if(d<bd){bd=d;best=m}}
+      drag.ns=best;
+      Object.keys(drag.ids).forEach(function(id){if(BLK[id])BLK[id].style.transform='translateY('+dy+'px)'});
+      if(!drag.multi&&tn&&tn.lastChild)tn.lastChild.textContent=e.title+' · '+fmt(best)+'–'+fmt(best+toMin(e.end)-toMin(e.start));
       return true;
     }
     function finish(abort){
       cancel();if(!drag)return;
       var d=drag;drag=null;b._dragged=true;setTimeout(function(){b._dragged=false},400);
-      b.classList.remove('dragging');b.style.transform='';
+      Object.keys(d.ids).forEach(function(id){if(BLK[id]){BLK[id].classList.remove('dragging');BLK[id].style.transform=''}});
       if(abort||d.ns==null||d.ns===d.s){render();return}
-      applyMove(e,d.ns,d.ns+d.dur);
+      if(d.multi)applyShift(d.ids,d.ns-d.s);else applyMove(e,d.ns,d.ns+toMin(e.end)-toMin(e.start));
     }
     b.addEventListener('contextmenu',function(ev){ev.preventDefault()});
     b.addEventListener('touchstart',function(ev){lastTouch=Date.now();var t=ev.touches[0];begin(t.clientX,t.clientY)},{passive:true});
@@ -870,6 +889,10 @@ textarea::placeholder{color:var(--muted)}
     });
   }
 
+  $('multiBtn').addEventListener('click',function(){
+    if(!S.selected||locked())return;
+    S.multi={};S.multi[S.selected]=true;render();
+  });
   $('mvBtn').addEventListener('click',function(){
     var e=viewList().filter(function(x){return x.id===S.selected})[0];if(!e||locked())return;
     var b=$('mvBox');b.hidden=!b.hidden;$('mvS').value=e.start;$('mvE').value=e.end;
@@ -889,7 +912,7 @@ textarea::placeholder{color:var(--muted)}
     if(isCal()){setProposal(next);render();setReply('Movi \"'+cur.title+'\" para '+fmt(s)+'–'+fmt(f)+'. Confira a prévia e aplique na agenda.',false,false)}
     else{S.undo={events:S.events.slice(),sample:S.sample};S.events=clean(next)||[];S.sample=false;persistLocal();render();setReply('Movi \"'+cur.title+'\" para '+fmt(s)+'–'+fmt(f)+'.',false,true)}
   });
-  $('closeBtn').addEventListener('click',function(){S.selected=null;render()});
+  $('closeBtn').addEventListener('click',function(){S.selected=null;S.multi=null;render()});
 
   function openDay(){
     S.proposal=null;S.cal.events=[];S.cal.allday=[];
